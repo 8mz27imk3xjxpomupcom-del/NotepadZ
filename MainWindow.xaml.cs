@@ -45,7 +45,6 @@ public partial class MainWindow : Window
 
     private Hyperlink? _mouseDownLink;
     private Point _mouseDownPoint;
-    private DateTime _lastLinkOpenTime = DateTime.MinValue;
 
     private NotepadTab? _pendingCloseTab;
     private bool _closingWindowAfterTab;
@@ -490,7 +489,7 @@ public partial class MainWindow : Window
 
     private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
     {
-        OpenExternalUri(e.Uri);
+        // Навигация полностью обрабатывается в Editor_PreviewMouseLeftButtonUp (единый путь без дублей)
         e.Handled = true;
     }
 
@@ -536,12 +535,9 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private void OpenExternalUri(Uri? uri)
+    private static void OpenExternalUri(Uri? uri)
     {
         if (uri == null) return;
-        if ((DateTime.UtcNow - _lastLinkOpenTime).TotalMilliseconds < 350) return;
-        _lastLinkOpenTime = DateTime.UtcNow;
-
         try
         {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
@@ -1189,62 +1185,79 @@ public partial class MainWindow : Window
 
     private void OpenFileByPath(string filePath)
     {
-        // Если единственная текущая вкладка пустая и не сохранялась — переиспользуем её
+        bool isTxtz = filePath.EndsWith(".txtz", StringComparison.OrdinalIgnoreCase);
+        bool isRtf = filePath.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase);
+        bool isMd = filePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
+
+        string loadedText = string.Empty;
+        byte[]? loadedRtfBytes = null;
+        long loadedBytes;
+
+        // 1. Сначала читаем и проверяем файл, не трогая вкладки
+        try
+        {
+            if (isTxtz)
+            {
+                if (!CompactSave.Load(filePath, out loadedText, out loadedBytes))
+                {
+                    MessageBox.Show("Failed to open .txtz file (corrupted data).",
+                        "Open", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+            }
+            else if (isRtf)
+            {
+                loadedRtfBytes = File.ReadAllBytes(filePath);
+                loadedBytes = loadedRtfBytes.Length;
+            }
+            else
+            {
+                loadedText = File.ReadAllText(filePath);
+                loadedBytes = new FileInfo(filePath).Length;
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Could not open file:\n{ex.Message}", "Open", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        // 2. Только после успешного чтения создаём или переиспользуем вкладку
         bool reuseCurrent = _tabs.Count == 1 && _activeTab != null &&
                             _activeTab.FilePath == null && !_activeTab.IsModified &&
                             string.IsNullOrEmpty(GetPlainText(_activeTab.Editor));
 
         if (!reuseCurrent)
-            CreateNewTab(Path.GetFileName(filePath), filePath, filePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
-        else if (_activeTab != null)
-        {
-            _activeTab.FilePath = filePath;
-            _activeTab.Title = Path.GetFileName(filePath);
-            _activeTab.IsFormatted = filePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
-        }
+            CreateNewTab(Path.GetFileName(filePath), filePath, isMd);
 
         if (_activeTab == null) return;
 
         _suppressTextChanged = true;
         try
         {
-            if (filePath.EndsWith(".txtz", StringComparison.OrdinalIgnoreCase))
+            if (isRtf && loadedRtfBytes != null)
             {
-                if (!CompactSave.Load(filePath, out string content, out long bytes))
-                {
-                    MessageBox.Show("Failed to open .txtz file (invalid CMHS header or corrupted data).",
-                        "Open", MessageBoxButton.OK, MessageBoxImage.Error);
-                    if (!reuseCurrent) ForceCloseTab(_activeTab);
-                    return;
-                }
-
-                SetPlainText(_activeTab.Editor, content);
-                ApplyFontToTab(_activeTab, true);
-                _activeTab.LastSavedBytes = bytes;
-                _activeTab.IsFormatted = false;
-            }
-            else if (filePath.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase))
-            {
-                using var fs = File.OpenRead(filePath);
+                using var ms = new MemoryStream(loadedRtfBytes);
                 new TextRange(_activeTab.Editor.Document.ContentStart, _activeTab.Editor.Document.ContentEnd)
-                    .Load(fs, DataFormats.Rtf);
+                    .Load(ms, DataFormats.Rtf);
                 _activeTab.IsFormatted = true;
-                _activeTab.LastSavedBytes = new FileInfo(filePath).Length;
             }
             else
             {
-                string content = File.ReadAllText(filePath);
-                SetPlainText(_activeTab.Editor, content);
+                SetPlainText(_activeTab.Editor, loadedText);
                 ApplyFontToTab(_activeTab, true);
-                _activeTab.LastSavedBytes = new FileInfo(filePath).Length;
+                _activeTab.IsFormatted = isMd;
             }
 
+            _activeTab.FilePath = filePath;
+            _activeTab.Title = Path.GetFileName(filePath);
+            _activeTab.LastSavedBytes = loadedBytes;
             _activeTab.LastSavedText = GetPlainText(_activeTab.Editor);
             _activeTab.IsModified = false;
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Could not open file:\n{ex.Message}", "Open", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Could not parse file:\n{ex.Message}", "Open", MessageBoxButton.OK, MessageBoxImage.Error);
             if (!reuseCurrent) ForceCloseTab(_activeTab);
             return;
         }
@@ -1745,10 +1758,15 @@ public partial class MainWindow : Window
                 case Key.N: NewTab_Click(sender, e); e.Handled = true; break;
                 case Key.O: OpenFile_Click(sender, e); e.Handled = true; break;
                 case Key.S: Save_Click(sender, e); e.Handled = true; break;
+                case Key.P: Print_Click(sender, e); e.Handled = true; break;
                 case Key.W: CloseActiveTab_Click(sender, e); e.Handled = true; break;
                 case Key.Y: _activeTab?.Editor.Redo(); e.Handled = true; break;
+                case Key.B: Bold_Click(sender, e); e.Handled = true; break;
+                case Key.I: Italic_Click(sender, e); e.Handled = true; break;
+                case Key.E: SearchBing_Click(sender, e); e.Handled = true; break;
                 case Key.F: OpenFind_Click(sender, e); e.Handled = true; break;
                 case Key.H: OpenReplace_Click(sender, e); e.Handled = true; break;
+                case Key.G: GoTo_Click(sender, e); e.Handled = true; break;
                 case Key.K: LinkBtn_Click(sender, e); e.Handled = true; break;
                 case Key.OemPlus: case Key.Add: ChangeZoom(10); e.Handled = true; break;
                 case Key.OemMinus: case Key.Subtract: ChangeZoom(-10); e.Handled = true; break;
@@ -1757,23 +1775,33 @@ public partial class MainWindow : Window
         }
         else if (mods == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            if (e.Key == Key.N) { NewWindow_Click(sender, e); e.Handled = true; }
-            else if (e.Key == Key.S) { SaveAs_Click(sender, e); e.Handled = true; }
+            switch (e.Key)
+            {
+                case Key.N: NewWindow_Click(sender, e); e.Handled = true; break;
+                case Key.S: SaveAs_Click(sender, e); e.Handled = true; break;
+                case Key.W: Close_Click(sender, e); e.Handled = true; break;
+            }
         }
-        else if (e.Key == Key.F5)
+        else if (mods == (ModifierKeys.Control | ModifierKeys.Alt))
         {
-            InsertTimeDate_Click(sender, e);
-            e.Handled = true;
+            if (e.Key == Key.S) { SaveAll_Click(sender, e); e.Handled = true; }
         }
-        else if (e.Key == Key.Escape)
+        else if (mods == ModifierKeys.None)
         {
-            CloseAllPopups();
-            LinkModalOverlay.Visibility = Visibility.Collapsed;
-            FindBar.Visibility = Visibility.Collapsed;
-            if (SaveChangesModalOverlay.Visibility == Visibility.Visible)
-                SavePromptCancel_Click(sender, e);
-            if (WhatsNewOverlay.Visibility == Visibility.Visible)
-                CloseWhatsNew();
+            switch (e.Key)
+            {
+                case Key.F3: FindNext_Click(sender, e); e.Handled = true; break;
+                case Key.F5: InsertTimeDate_Click(sender, e); e.Handled = true; break;
+                case Key.Escape:
+                    CloseAllPopups();
+                    LinkModalOverlay.Visibility = Visibility.Collapsed;
+                    FindBar.Visibility = Visibility.Collapsed;
+                    if (SaveChangesModalOverlay.Visibility == Visibility.Visible)
+                        SavePromptCancel_Click(sender, e);
+                    if (WhatsNewOverlay.Visibility == Visibility.Visible)
+                        CloseWhatsNew();
+                    break;
+            }
         }
     }
 

@@ -31,6 +31,7 @@ public partial class App : Application
             res["TextPrimaryBrush"] = new SolidColorBrush(Color.FromRgb(250, 250, 250));
             res["TextSecondaryBrush"] = new SolidColorBrush(Color.FromRgb(170, 170, 170));
             res["AccentBrush"] = new SolidColorBrush(Color.FromRgb(76, 194, 255));
+            res["AccentHoverBrush"] = new SolidColorBrush(Color.FromRgb(102, 207, 255));
         }
         else
         {
@@ -47,6 +48,7 @@ public partial class App : Application
             res["TextPrimaryBrush"] = new SolidColorBrush(Color.FromRgb(26, 26, 26));
             res["TextSecondaryBrush"] = new SolidColorBrush(Color.FromRgb(102, 102, 102));
             res["AccentBrush"] = new SolidColorBrush(Color.FromRgb(0, 103, 192));
+            res["AccentHoverBrush"] = new SolidColorBrush(Color.FromRgb(0, 90, 158));
         }
     }
 

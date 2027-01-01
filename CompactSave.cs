@@ -343,12 +343,9 @@ public static class CompactSave
             }
             enc.Flush();
 
-            byte[] payload = ms.ToArray();
             byte[] compressed = ms.ToArray();
             byte[] utf8Bytes = Encoding.UTF8.GetBytes(text);
 
-            // Если текст случайно начинается с "CMHS", принудительно сохраняем в сжатом виде,
-            // чтобы при загрузке не перепутать сырой UTF-8 с заголовком сжатия
             bool startsWithMagic = utf8Bytes.Length >= 4 &&
                                    BitConverter.ToUInt32(utf8Bytes, 0) == Magic;
 
@@ -358,10 +355,6 @@ public static class CompactSave
 
             File.WriteAllBytes(path, output);
             compressedBytes = output.Length;
-            return true;
-
-            File.WriteAllBytes(path, payload);
-            compressedBytes = payload.Length;
             return true;
         }
         catch
@@ -379,15 +372,12 @@ public static class CompactSave
             byte[] data = File.ReadAllBytes(path);
             compressedBytes = data.Length;
 
-            // Если нет заголовка "CMHS" — значит файл сохранён в режиме быстрого UTF-8 без сжатия
+            // Если нет сигнатуры "CMHS" — файл сохранён в режиме чистого UTF-8
             if (data.Length < 12 || BitConverter.ToUInt32(data, 0) != Magic)
             {
                 text = Encoding.UTF8.GetString(data);
                 return true;
             }
-
-            uint magic = BitConverter.ToUInt32(data, 0);
-            if (magic != Magic) return false;
 
             ulong len = BitConverter.ToUInt64(data, 4);
             if (len > int.MaxValue) return false;

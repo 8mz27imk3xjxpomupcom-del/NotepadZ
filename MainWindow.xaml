@@ -636,13 +636,10 @@
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource FluentMenuItemStyle}" Click="ToggleFormattingBar_Click">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock x:Name="MarkdownCheckMark" Text="✓" Width="22"/>
-                                    <TextBlock Text="Markdown"/>
-                                </StackPanel>
-                                <TextBlock Text="›" HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="MarkdownCheckMark" Text="✓" Width="22"/>
+                                <TextBlock Text="Formatting bar"/>
+                            </StackPanel>
                         </Button>
                     </StackPanel>
                 </Border>
